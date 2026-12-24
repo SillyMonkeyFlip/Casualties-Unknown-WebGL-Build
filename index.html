@@ -1,0 +1,77 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>CasualtiesUnknown Project</title>
+<style>
+html, body { margin: 0; height: 100%; background: #0a0a0a; overflow: hidden; font-family: monospace; color: #ddd; }
+#game { position: fixed; inset: 0; width: 100%; height: 100%; display: block; outline: none; }
+#loading { position: fixed; left: 50%; top: 50%; transform: translate(-50%, -50%); width: 300px; text-align: center; }
+#text { font-size: 13px; letter-spacing: 1px; }
+#track { height: 6px; background: #222; margin-top: 12px; border: 1px solid #333; }
+#fill { height: 100%; width: 0; background: #8a1f1f; transition: width .1s; }
+#full { position: fixed; right: 10px; top: 10px; background: rgba(0,0,0,.5); color: #ddd; border: 1px solid #555; padding: 6px 10px; font: inherit; cursor: pointer; }
+#full:hover { background: rgba(0,0,0,.8); }
+</style>
+</head>
+<body>
+<canvas id="game" tabindex="-1"></canvas>
+<div id="loading"><span id="text">Loading...</span><div id="track"><div id="fill"></div></div></div>
+<button id="full" type="button">Full screen</button>
+<script>
+var canvas = document.getElementById("game"), fill = document.getElementById("fill"), text = document.getElementById("text"), full = document.getElementById("full");
+// The game uses right-click and some browser keys; keep the page from reacting to them.
+document.addEventListener("contextmenu", function (e) { e.preventDefault(); });
+window.addEventListener("keydown", function (e) { if (["Tab", "ArrowUp", "ArrowDown", "ArrowLeft", "ArrowRight", " "].indexOf(e.key) !== -1 && document.activeElement === canvas) e.preventDefault(); });
+
+// If the data file was split into parts (to fit GitHub's size limit), join them again.
+// Falls back to a single data file when there is no parts manifest.
+async function dataUrl() {
+  var info;
+  try { info = await fetch("Build/data-parts.json"); } catch (e) { info = { ok: false }; }
+  if (!info.ok) return "Build/WebGL Build.data.unityweb";
+  info = await info.json();
+  var chunks = [], got = 0;
+  for (var name of info.parts) {
+    var res = await fetch("Build/" + name);
+    if (!res.ok) throw new Error("Could not download " + name);
+    var reader = res.body.getReader();
+    for (;;) {
+      var r = await reader.read();
+      if (r.done) break;
+      chunks.push(r.value); got += r.value.length;
+      fill.style.width = 80 * got / info.size + "%";
+    }
+  }
+  return URL.createObjectURL(new Blob(chunks));
+}
+
+dataUrl().then(function (url) {
+  return new Promise(function (resolve, reject) {
+    var s = document.createElement("script");
+    s.src = "Build/game.loader.js";
+    s.onload = function () { resolve(url); };
+    s.onerror = function () { reject(new Error("Could not download the loader")); };
+    document.body.appendChild(s);
+  });
+}).then(function (url) {
+  return createUnityInstance(canvas, {
+    dataUrl: url,
+    frameworkUrl: "Build/game.framework.js.unityweb",
+    codeUrl: "Build/game.wasm.unityweb",
+    streamingAssetsUrl: "StreamingAssets",
+    companyName: "Orsoniks",
+    productName: "CasualtiesUnknown Project",
+    productVersion: "1.1.0",
+    cacheControl: function (u) { return u.indexOf("blob:") === 0 ? "no-store" : "must-revalidate"; }
+  }, function (p) { fill.style.width = 80 + 20 * p + "%"; });
+}).then(function (instance) {
+  window.unityInstance = instance;
+  document.getElementById("loading").remove();
+  full.onclick = function () { instance.SetFullscreen(1); canvas.focus(); };
+  canvas.focus();
+}).catch(function (e) { text.textContent = "Couldn't start the game: " + (e.message || e); });
+</script>
+</body>
+</html>
